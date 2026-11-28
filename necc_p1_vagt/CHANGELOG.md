@@ -3,7 +3,7 @@
 ## 1.0.3
 - Beregner P1-døgnets import og eksport fra tælleren præcis ved lokal midnat.
 - Afgrænser døgnets omkostning til energi efter midnat; ingen ændringer af prisparametre.
-- Viser ukendt dagsenergi ved manglende målehistorik omkring midnat.
+- Returnerer ukendt dagsenergi fra API ved manglende målehistorik omkring midnat.
 - Ingen skriveadgang til P1, EMMA, Huawei eller Optimizer.
 
 ## 1.0.2
