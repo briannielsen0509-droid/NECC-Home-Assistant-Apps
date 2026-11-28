@@ -383,7 +383,10 @@ def daily_economy(config, index, imp, imp_id, exp, exp_id, price, price_id, pric
     def calc(counter_entity,counter_id,kind):
         if not counter_entity or not counter_id: return 0.0
         rows=history_rows(config,counter_id,start)
-        points=state_points(rows,counter_entity)
+        baseline=counter_at_midnight(rows,midnight)
+        if baseline is None:
+            return 0.0
+        points=[(midnight,baseline)] + [(dt,val) for dt,val in state_points(rows,counter_entity) if dt > midnight]
         total=0.0
         for (_,a),(dt,b) in zip(points,points[1:]):
             delta=max(0.0,(b-a)*unit_factor(counter_entity,"kWh"))
@@ -508,3 +511,4 @@ if __name__=="__main__":
     if os.environ.get("NECC_NO_BROWSER") != "1":
         threading.Timer(1.0,lambda:webbrowser.open(f"http://localhost:{port}")).start()
     ThreadingHTTPServer(("0.0.0.0",port),Handler).serve_forever()
+
