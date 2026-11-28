@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+- Beregner P1-døgnets import og eksport fra tælleren præcis ved lokal midnat.
+- Afgrænser døgnets omkostning til energi efter midnat; ingen ændringer af prisparametre.
+- Returnerer ukendt dagsenergi fra API ved manglende målehistorik omkring midnat.
+- Ingen skriveadgang til P1, EMMA, Huawei eller Optimizer.
+
 ## 1.0.2
 - Fixes false `LIVE · P1 (DELVIS)` when the Home Assistant direction entity is valid.
 - Normalizes hidden Unicode/control characters in the direction state.
