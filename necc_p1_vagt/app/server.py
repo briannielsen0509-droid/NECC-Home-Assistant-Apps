@@ -191,6 +191,34 @@ def history_rows(config, entity_id, start_local):
         return []
 
 
+def counter_at_midnight(rows, midnight):
+    """Read the cumulative P1 counter at midnight by interpolating nearby samples."""
+    before = None
+    after = None
+    for row in rows:
+        dt = parse_dt(row)
+        if dt is None:
+            continue
+        try:
+            value = float(str(row.get("state", "")).replace(",", "."))
+        except (TypeError, ValueError):
+            continue
+        if dt <= midnight and (before is None or dt > before[0]):
+            before = (dt, value)
+        if dt >= midnight and (after is None or dt < after[0]):
+            after = (dt, value)
+
+    if before is None or after is None:
+        return None
+    gap = (after[0] - before[0]).total_seconds()
+    if gap == 0:
+        return before[1]
+    if gap > 120:
+        return None  # Do not claim an accurate daily total across missing history.
+    weight = (midnight - before[0]).total_seconds() / gap
+    return before[1] + weight * (after[1] - before[1])
+
+
 def history_baseline(config, entity_id, current_value):
     if not entity_id or current_value is None:
         return None
@@ -201,14 +229,9 @@ def history_baseline(config, entity_id, current_value):
         return DAILY_BASELINES[cache_key]
     midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     rows = history_rows(config, entity_id, midnight - timedelta(minutes=1))
-    baseline = current_value
-    for row in rows:
-        try:
-            baseline = float(str(row.get("state", "")).replace(",", "."))
-            break
-        except (TypeError, ValueError):
-            continue
-    DAILY_BASELINES[cache_key] = baseline
+    baseline = counter_at_midnight(rows, midnight)
+    if baseline is not None:
+        DAILY_BASELINES[cache_key] = baseline
     return baseline
 
 
