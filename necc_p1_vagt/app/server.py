@@ -433,11 +433,17 @@ def live_payload():
         a,used[f"l{phase}_current"]=pick(index,candidates(config,f"l{phase}_current",[]))
         v,used[f"l{phase}_voltage"]=pick(index,candidates(config,f"l{phase}_voltage",[]))
         if not p and not all((a,v)): phase_complete=False
-        voltage=(number(v) or 230)*unit_factor(v,"V")
-        current=(number(a)*unit_factor(a,"A")) if number(a) is not None else None
-        power=number(p)*unit_factor(p,"W") if number(p) is not None else (current or 0)*voltage
-        if current is None: current=abs(power)/voltage if voltage else 0
-        phases.append({"name":f"L{phase}","powerW":round(power,2),"currentA":round(current,3),"voltageV":round(voltage,2)})
+        # P1 phase power cannot reveal true RMS current or voltage. In
+        # particular power / 230 V ignores power factor and export direction.
+        voltage=number(v)*unit_factor(v,"V") if number(v) is not None else None
+        current=number(a)*unit_factor(a,"A") if number(a) is not None else None
+        power=number(p)*unit_factor(p,"W") if number(p) is not None else (
+            current*voltage if current is not None and voltage is not None else None
+        )
+        phases.append({"name":f"L{phase}",
+                       "powerW":round(power,2) if power is not None else None,
+                       "currentA":round(current,3) if current is not None else None,
+                       "voltageV":round(voltage,2) if voltage is not None else None})
 
     raw_power=number(total)*unit_factor(total,"W")
     power=-abs(raw_power) if direction=="EXPORT" else abs(raw_power) if direction=="IMPORT" else raw_power
