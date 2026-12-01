@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+- Viser manglende fasestrøm og spænding som ukendt i livevisning, historik, eksport og rapport.
+- Sætter sikringsalarmer og amperebaseret fasebalance på pause, når målinger mangler.
+- Bevarer målt faseeffekt fra P1 og eksisterende pris- og døgnlogik.
+
 ## 1.0.3
 - Beregner P1-døgnets import og eksport fra tælleren præcis ved lokal midnat.
 - Afgrænser døgnets omkostning til energi efter midnat; ingen ændringer af prisparametre.
