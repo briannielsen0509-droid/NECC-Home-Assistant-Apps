@@ -4,6 +4,10 @@
   const $ = (id) => document.getElementById(id);
   const fmt = (value, digits = 2) => Number(value || 0).toLocaleString("da-DK", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const measured = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
+  const display = (value, digits = 1) => measured(value) ? fmt(value, digits) : "ukendt";
+  const currentKnown = (phase) => measured(phase.currentA);
+  const allCurrentsKnown = () => state.phases.every(currentKnown);
   const nowIso = () => new Date().toISOString();
 
   const state = {
@@ -26,9 +30,9 @@
     exportTodayKwh: 0,
     powerW: 0,
     phases: [
-      { name: "L1", powerW: 0, currentA: 0, voltageV: 230 },
-      { name: "L2", powerW: 0, currentA: 0, voltageV: 230 },
-      { name: "L3", powerW: 0, currentA: 0, voltageV: 230 }
+      { name: "L1", powerW: null, currentA: null, voltageV: null },
+      { name: "L2", powerW: null, currentA: null, voltageV: null },
+      { name: "L3", powerW: null, currentA: null, voltageV: null }
     ],
     history: [],
     alerts: [],
@@ -207,6 +211,7 @@
   }
 
   function detectAlerts() {
+    if (!allCurrentsKnown()) return;
     const worst = [...state.phases].sort((a, b) => Math.abs(b.currentA) - Math.abs(a.currentA))[0];
     const pct = Math.abs(worst.currentA) / state.fuseA * 100;
     if (pct >= 100) addAlert("danger", `${worst.name} over grænsen`, `${fmt(Math.abs(worst.currentA), 1)} A svarer til ${fmt(pct, 0)} % af ${state.fuseA} A.`);
@@ -249,21 +254,27 @@
   }
 
   function phaseRowHtml(phase) {
-    const pct = Math.abs(phase.currentA) / state.fuseA * 100;
+    const pct = currentKnown(phase) ? Math.abs(phase.currentA) / state.fuseA * 100 : 0;
     const level = pct >= 100 ? "danger" : pct >= 85 ? "warning" : "";
     return `<div class="phase-row">
       <span class="phase-name">${phase.name}</span>
       <span class="phase-bar"><span class="${level}" style="width:${clamp(pct, 0, 100)}%"></span></span>
-      <span class="phase-amp">${fmt(Math.abs(phase.currentA), 1)} A</span>
-      <span class="phase-watt">${fmt(phase.powerW, 0)} W</span>
+      <span class="phase-amp">${display(currentKnown(phase) ? Math.abs(phase.currentA) : null)} A</span>
+      <span class="phase-watt">${display(phase.powerW, 0)} W</span>
     </div>`;
   }
 
   function renderRecommendation() {
     const card = $("recommendCard");
     const worst = [...state.phases].sort((a, b) => Math.abs(b.currentA) - Math.abs(a.currentA))[0];
-    const pct = Math.abs(worst.currentA) / state.fuseA * 100;
+    const pct = allCurrentsKnown() ? Math.abs(worst.currentA) / state.fuseA * 100 : null;
     card.className = "recommend-card glass-card";
+    if (pct === null) {
+      $("recommendTitle").textContent = "Fasestrøm ukendt";
+      $("recommendText").textContent = "P1 leverer faseeffekt, men ingen målte ampere. Sikringsgrænsen kan ikke vurderes her.";
+      card.querySelector(".recommend-icon").textContent = "?";
+      return;
+    }
     if (pct >= 100) {
       card.classList.add("danger");
       $("recommendTitle").textContent = `${worst.name} har overskredet ${state.fuseA} A`;
@@ -288,18 +299,24 @@
   function renderPhases() {
     $("fuseSelect").value = String(state.fuseA);
     $("phaseDetailGrid").innerHTML = state.phases.map((phase, index) => {
-      const pct = Math.abs(phase.currentA) / state.fuseA * 100;
+      const pct = currentKnown(phase) ? Math.abs(phase.currentA) / state.fuseA * 100 : 0;
       const color = pct >= 100 ? "var(--red)" : pct >= 85 ? "var(--orange)" : ["var(--cyan)", "var(--teal)", "var(--purple)"][index];
       return `<article class="phase-detail glass-card" style="--phase-color:${color}">
-        <div class="phase-detail-head"><h3>${phase.name}</h3><span class="phase-percent">${fmt(pct, 0)} % af ${state.fuseA} A</span></div>
-        <div class="phase-current">${fmt(Math.abs(phase.currentA), 1)} <small>A</small></div>
+        <div class="phase-detail-head"><h3>${phase.name}</h3><span class="phase-percent">${currentKnown(phase) ? fmt(pct, 0) + " % af " + state.fuseA + " A" : "Strøm ukendt"}</span></div>
+        <div class="phase-current">${display(currentKnown(phase) ? Math.abs(phase.currentA) : null)} <small>A</small></div>
         <div class="phase-bar"><span class="${pct >= 100 ? "danger" : pct >= 85 ? "warning" : ""}" style="width:${clamp(pct, 0, 100)}%"></span></div>
         <div class="phase-detail-values">
-          <div><span>AKTIV EFFEKT</span><b>${fmt(phase.powerW, 0)} W</b></div>
-          <div><span>SPÆNDING</span><b>${fmt(phase.voltageV, 1)} V</b></div>
+          <div><span>AKTIV EFFEKT</span><b>${display(phase.powerW, 0)} W</b></div>
+          <div><span>SPÆNDING</span><b>${display(phase.voltageV)} V</b></div>
         </div>
       </article>`;
     }).join("");
+    if (!allCurrentsKnown()) {
+      $("imbalanceTitle").textContent = "Strømdata mangler";
+      $("balanceFill").style.width = "0%";
+      $("imbalanceText").textContent = "Faseeffekt måles, men fasebalancen i ampere kan ikke beregnes uden strømdata.";
+      return;
+    }
     const currents = state.phases.map((p) => Math.abs(p.currentA));
     const diff = Math.max(...currents) - Math.min(...currents);
     const imbalancePct = Math.max(...currents) > 0 ? diff / Math.max(...currents) * 100 : 0;
@@ -350,9 +367,9 @@
         <td>${new Date(row.timestamp).toLocaleTimeString("da-DK")}</td>
         <td class="status-${exportMode ? "export" : "import"}">${exportMode ? "EKSPORT" : "IMPORT"}</td>
         <td>${fmt(row.powerW, 0)}</td>
-        <td>${fmt(Math.abs(phases[0].currentA), 1)}</td>
-        <td>${fmt(Math.abs(phases[1].currentA), 1)}</td>
-        <td>${fmt(Math.abs(phases[2].currentA), 1)}</td>
+        <td>${display(measured(phases[0].currentA) ? Math.abs(phases[0].currentA) : null)}</td>
+        <td>${display(measured(phases[1].currentA) ? Math.abs(phases[1].currentA) : null)}</td>
+        <td>${display(measured(phases[2].currentA) ? Math.abs(phases[2].currentA) : null)}</td>
         <td>${fmt(row.price ?? state.buyPrice, 2)}</td>
       </tr>`;
     }).join("");
@@ -360,10 +377,14 @@
 
   function renderGuard() {
     const worst = [...state.phases].sort((a, b) => Math.abs(b.currentA) - Math.abs(a.currentA))[0];
-    const pct = Math.abs(worst.currentA) / state.fuseA * 100;
+    const pct = allCurrentsKnown() ? Math.abs(worst.currentA) / state.fuseA * 100 : null;
     const ring = $("guardRing");
     ring.className = "guard-ring";
-    if (pct >= 100) {
+    if (pct === null) {
+      $("guardStatusIcon").textContent = "?";
+      $("guardStatusTitle").textContent = "Fasestrøm ukendt";
+      $("guardStatusText").textContent = "Ingen målte ampere i HA. Sikringsadvarsler er sat på pause.";
+    } else if (pct >= 100) {
       ring.classList.add("danger");
       $("guardStatusIcon").textContent = "!";
       $("guardStatusTitle").textContent = "Kritisk fasebelastning";
@@ -437,9 +458,9 @@
     const lines = state.history.map((row) => {
       const phases = normalizedPhases(row);
       return [row.timestamp, row.powerW < 0 ? "EKSPORT" : "IMPORT", row.powerW,
-        phases[0].powerW, phases[0].currentA, phases[0].voltageV,
-        phases[1].powerW, phases[1].currentA, phases[1].voltageV,
-        phases[2].powerW, phases[2].currentA, phases[2].voltageV, row.price ?? state.buyPrice
+        phases[0].powerW ?? "", phases[0].currentA ?? "", phases[0].voltageV ?? "",
+        phases[1].powerW ?? "", phases[1].currentA ?? "", phases[1].voltageV ?? "",
+        phases[2].powerW ?? "", phases[2].currentA ?? "", phases[2].voltageV ?? "", row.price ?? state.buyPrice
       ].map(csvValue).join(";");
     });
     const blob = new Blob(["\ufeff" + [header.join(";"), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -532,17 +553,17 @@
     const phases = Array.isArray(source.phases) ? source.phases : [1, 2, 3].map((n) => ({
       name: `L${n}`,
       powerW: Number(source[`power_l${n}_w`] ?? 0),
-      currentA: Number(source[`current_l${n}_a`] ?? 0),
-      voltageV: Number(source[`voltage_l${n}_v`] ?? 230)
+      currentA: source[`current_l${n}_a`] == null ? null : Number(source[`current_l${n}_a`]),
+      voltageV: source[`voltage_l${n}_v`] == null ? null : Number(source[`voltage_l${n}_v`])
     }));
     state.powerW = Number(source.powerW ?? source.power_w ?? phases.reduce((sum, p) => sum + Number(p.powerW || 0), 0));
     state.phases = phases.slice(0, 3).map((p, i) => ({
       name: p.name || `L${i + 1}`,
       powerW: Number(p.powerW ?? p.power_w ?? 0),
-      currentA: Number(p.currentA ?? p.current_a ?? 0),
-      voltageV: Number(p.voltageV ?? p.voltage_v ?? 230)
+      currentA: p.currentA == null && p.current_a == null ? null : Number(p.currentA ?? p.current_a),
+      voltageV: p.voltageV == null && p.voltage_v == null ? null : Number(p.voltageV ?? p.voltage_v)
     }));
-    while (state.phases.length < 3) state.phases.push({ name: `L${state.phases.length + 1}`, powerW: 0, currentA: 0, voltageV: 230 });
+    while (state.phases.length < 3) state.phases.push({ name: `L${state.phases.length + 1}`, powerW: null, currentA: null, voltageV: null });
   }
 
   function normalizeHistoryRow(row) {
@@ -556,10 +577,10 @@
   function normalizedPhases(row) {
     if (Array.isArray(row.phases)) return [0,1,2].map((index) => ({
       powerW: Number(row.phases[index]?.powerW ?? row.phases[index]?.power_w ?? 0),
-      currentA: Number(row.phases[index]?.currentA ?? row.phases[index]?.current_a ?? 0),
-      voltageV: Number(row.phases[index]?.voltageV ?? row.phases[index]?.voltage_v ?? 230)
+      currentA: row.phases[index]?.currentA == null && row.phases[index]?.current_a == null ? null : Number(row.phases[index]?.currentA ?? row.phases[index]?.current_a),
+      voltageV: row.phases[index]?.voltageV == null && row.phases[index]?.voltage_v == null ? null : Number(row.phases[index]?.voltageV ?? row.phases[index]?.voltage_v)
     }));
-    return [1,2,3].map((n) => ({ powerW: Number(row[`power_l${n}_w`] ?? 0), currentA: Number(row[`current_l${n}_a`] ?? 0), voltageV: Number(row[`voltage_l${n}_v`] ?? 230) }));
+    return [1,2,3].map((n) => ({ powerW: Number(row[`power_l${n}_w`] ?? 0), currentA: row[`current_l${n}_a`] == null ? null : Number(row[`current_l${n}_a`]), voltageV: row[`voltage_l${n}_v`] == null ? null : Number(row[`voltage_l${n}_v`]) }));
   }
 
   function setSourceUi() {
@@ -596,7 +617,7 @@
     $("printFlow").textContent = flow;
     $("printPower").textContent = `${fmt(Math.abs(state.powerW) / 1000, 2)} kW`;
     $("printCost").textContent = `${fmt(netCost(), 2)} kr.`;
-    $("printPhaseBody").innerHTML = state.phases.map((p) => `<tr><td>${p.name}</td><td>${fmt(p.powerW, 0)} W</td><td>${fmt(Math.abs(p.currentA), 1)} A</td><td>${fmt(p.voltageV, 1)} V</td><td>${fmt(Math.abs(p.currentA) / state.fuseA * 100, 0)} %</td></tr>`).join("");
+    $("printPhaseBody").innerHTML = state.phases.map((p) => `<tr><td>${p.name}</td><td>${display(p.powerW, 0)} W</td><td>${display(currentKnown(p) ? Math.abs(p.currentA) : null)} A</td><td>${display(p.voltageV)} V</td><td>${currentKnown(p) ? fmt(Math.abs(p.currentA) / state.fuseA * 100, 0) + " %" : "ukendt"}</td></tr>`).join("");
     $("printLedger").innerHTML = `<tr><td>Købt energi</td><td>${fmt(state.importTodayKwh, 2)} kWh</td></tr>
       <tr><td>Omkostning</td><td>${fmt(state.buyCostToday, 2)} kr.</td></tr>
       <tr><td>Solgt energi</td><td>${fmt(state.exportTodayKwh, 2)} kWh</td></tr>

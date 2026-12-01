@@ -1,8 +1,8 @@
-# NECC P1 VAGT – RPi5 / Home Assistant app 1.0.3
+# NECC P1 VAGT – RPi5 / Home Assistant app 1.0.4
 
 Beregner P1-døgnets start ud fra HA-historik ved lokal midnat. Prisen er et estimat ud fra aktiv NECC Optimizer-konfiguration; HomeWizard-appens pris kan have et andet tarifgrundlag.
 
-Bemærk: Fasestrøm i visningen er estimeret ud fra faseeffekt og 230 V, da HA-konfigurationen ikke indeholder strøm- og spændingsentiteter. Brug ikke estimeret strøm som sikringsmåling.
+Faseeffekt kommer fra P1 i Home Assistant. Aktuel HA-konfiguration har ingen entiteter for målt fasestrøm eller fasespænding; disse vises derfor som ukendte, og sikringsvurdering er sat på pause. Tilføj først måleentiteter, når de er verificeret mod P1.
 
 Changes from 1.0.0:
 - Uses current `homeassistant_config` map syntax.
