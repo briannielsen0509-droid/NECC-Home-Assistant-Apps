@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+- Netimport og eksport følger fortegnet i P1-effekt; forældet Node-RED-retning er kun diagnostik.
+- Viser 0 kWh eksport, når den monotone P1-eksporttæller er uændret før midnat og nu.
+- Bevarer ukendt ved ændret tæller uden brugbar midnatsmåling.
+
 ## 1.0.4
 - Viser manglende fasestrøm og spænding som ukendt i livevisning, historik, eksport og rapport.
 - Sætter sikringsalarmer og amperebaseret fasebalance på pause, når målinger mangler.
