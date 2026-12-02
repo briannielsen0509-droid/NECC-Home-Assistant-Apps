@@ -230,6 +230,14 @@ def history_baseline(config, entity_id, current_value):
     midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     rows = history_rows(config, entity_id, midnight - timedelta(minutes=1))
     baseline = counter_at_midnight(rows, midnight)
+    if baseline is None:
+        # A monotonic counter that is unchanged before midnight and now
+        # proves zero energy today, even when HA recorded no change at midnight.
+        samples = [(parse_dt(row), number(row)) for row in rows]
+        valid = [(dt, value) for dt, value in samples if dt is not None and value is not None]
+        if (valid and any(dt <= midnight for dt, _ in valid)
+                and all(value == current_value for _, value in valid)):
+            baseline = current_value
     if baseline is not None:
         DAILY_BASELINES[cache_key] = baseline
     return baseline
@@ -418,7 +426,7 @@ def live_payload():
     if not total: raise RuntimeError("P1-effekt-entiteten blev ikke fundet; ret LIVE_CONFIG.json")
 
     direction_entity,used["direction"]=pick_entity(index,candidates(config,"direction",["sensor.niller_energy_engine_niller_energy_p1_status"]))
-    direction=normalized_direction(direction_entity)
+    legacy_direction=normalized_direction(direction_entity)  # diagnostic only; may be stale
     imp,used["import"]=pick(index,candidates(config,"import_today",["sensor.p1_meter_energy_import"]))
     exp,used["export"]=pick(index,candidates(config,"export_today",["sensor.p1_meter_energy_export"]))
     price,used["price"]=pick(index,candidates(config,"price",["sensor.nord_pool_dk1_current_price"]))
@@ -445,8 +453,11 @@ def live_payload():
                        "currentA":round(current,3) if current is not None else None,
                        "voltageV":round(voltage,2) if voltage is not None else None})
 
+    # The HomeWizard/HA P1 power is signed: negative means export. The
+    # legacy Node-RED direction entity can remain frozen after its flow stops.
     raw_power=number(total)*unit_factor(total,"W")
-    power=-abs(raw_power) if direction=="EXPORT" else abs(raw_power) if direction=="IMPORT" else raw_power
+    power=raw_power
+    direction="EXPORT" if power < 0 else "IMPORT" if power > 0 else None
     spot=price_dkk_per_kwh(price)
     prices,price_source=optimizer_price_config(config)
     breakdown=price_breakdown(spot,price,prices,datetime.now(LOCAL_TZ)) if spot is not None else None
@@ -456,7 +467,7 @@ def live_payload():
     return {
         "ok":True,"source":"HOME_ASSISTANT_P1_EMMA","quality":"OK" if quality_ok else "PARTIAL",
         "timestamp":total.get("last_updated") or time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
-        "powerW":round(power,2),"direction":direction,"directionRaw":direction_raw_state(direction_entity),"phases":phases,
+        "powerW":round(power,2),"direction":direction,"directionSource":used["power"],"directionRaw":direction_raw_state(direction_entity),"legacyDirection":legacy_direction,"phases":phases,
         "importTodayKwh":energy_today(config,imp,used.get("import")),
         "exportTodayKwh":energy_today(config,exp,used.get("export")),
         "spotPrice":spot,
